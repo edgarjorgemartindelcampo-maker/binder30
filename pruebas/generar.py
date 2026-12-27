@@ -20,16 +20,26 @@ SALIDA = RAIZ / "pruebas" / "paginas"
 CARTA_W, CARTA_H, SEP = 330, 461, 22
 
 
-def pagina(cartas, semilla, dureza, libre=False, exactas=False):
-    """Con `exactas`, `cartas` son 9 (carta, idioma) que se colocan tal cual, sin huecos."""
+def pagina(cartas, semilla, dureza, libre=False, exactas=False, lado=0.0, giro=0.0, pocas=None):
+    """Con `exactas`, `cartas` son 9 (carta, idioma) que se colocan tal cual, sin huecos.
+    `lado`: cuánto se ve de costado (0.2 = el lado lejano 20% más angosto). `giro`: grados del teléfono.
+    `pocas`: número de cartas en la página; los demás bolsillos quedan vacíos, con sus costuras."""
     rnd = random.Random(semilla)
     w, h = 3 * CARTA_W + 4 * SEP, 3 * CARTA_H + 4 * SEP
     hoja = Image.new("RGB", (w, h), (24, 24, 28))
     verdad = []
+    llenos = set(rnd.sample(range(9), pocas)) if pocas else None
+    if pocas:
+        d = ImageDraw.Draw(hoja)
+        for k in range(9):
+            x = SEP + (k % 3) * (CARTA_W + SEP)
+            y = SEP + (k // 3) * (CARTA_H + SEP)
+            d.rectangle((x - 9, y - 9, x + CARTA_W + 9, y + CARTA_H + 9), fill=(17, 17, 20), outline=(58, 58, 66), width=3)
     for k in range(9):
         x = SEP + (k % 3) * (CARTA_W + SEP)
         y = SEP + (k // 3) * (CARTA_H + SEP)
-        if exactas and k >= len(cartas) or not exactas and rnd.random() < 0.08:  # bolsillo vacío
+        vacio = k not in llenos if pocas else exactas and k >= len(cartas) or not exactas and rnd.random() < 0.08
+        if vacio:
             verdad.append(None)
             continue
         c, idioma = cartas[k] if exactas else (rnd.choice(cartas), rnd.choice(["en", "es"]))
@@ -66,6 +76,29 @@ def pagina(cartas, semilla, dureza, libre=False, exactas=False):
     j = lambda: rnd.uniform(-16, 16) * dureza
     destino = [(ox + j(), oy + j()), (ox + nw + j(), oy + j()),
                (ox + nw + j(), oy + nh + j()), (ox + j(), oy + nh + j())]
+    if lado:  # visto desde un costado: un lado queda más lejos (más corto) y el otro eje se acorta
+        eje = rnd.choice(["arriba", "abajo", "izq", "der"])
+        t = rnd.uniform(0.6, 1.0) * lado
+        x0, y0, x1, y1 = ox, oy, ox + nw, oy + nh
+        cx, cy, dx, dy = (x0 + x1) / 2, (y0 + y1) / 2, nw / 2, nh / 2
+        cerca, lejos, corto = 1.0, 1.0 - t, 1.0 - 0.6 * t
+        if eje in ("arriba", "abajo"):
+            a, b = (lejos, cerca) if eje == "arriba" else (cerca, lejos)
+            destino = [(cx - dx * a, cy - dy * corto), (cx + dx * a, cy - dy * corto),
+                       (cx + dx * b, cy + dy * corto), (cx - dx * b, cy + dy * corto)]
+        else:
+            a, b = (lejos, cerca) if eje == "izq" else (cerca, lejos)
+            destino = [(cx - dx * corto, cy - dy * a), (cx + dx * corto, cy - dy * b),
+                       (cx + dx * corto, cy + dy * b), (cx - dx * corto, cy + dy * a)]
+    if giro:
+        g = np.radians(rnd.uniform(-giro, giro))
+        cx, cy = ox + nw / 2, oy + nh / 2
+        destino = [(cx + (x - cx) * np.cos(g) - (y - cy) * np.sin(g), cy + (x - cx) * np.sin(g) + (y - cy) * np.cos(g))
+                   for x, y in destino]
+        ancho = max(p[0] for p in destino) - min(p[0] for p in destino)
+        alto = max(p[1] for p in destino) - min(p[1] for p in destino)
+        k = min(1.0, (W - 20) / ancho, (H - 20) / alto)  # que la página siga cabiendo
+        destino = [(W / 2 + (x - cx) * k, H / 2 + (y - cy) * k) for x, y in destino]
     origen = [(0, 0), (w, 0), (w, h), (0, h)]
     A, b = [], []
     for (X, Y), (u, v) in zip(destino, origen):
@@ -92,6 +125,17 @@ def main():
         for n in range(30):
             dureza = (0.5, 1.0, 1.5)[n % 3]
             foto, verdad = pagina(cartas, base + n, dureza, libre)
+            foto.save(SALIDA / f"{prefijo}{n:02d}.jpg", quality=80)
+            indice.append({"archivo": f"paginas/{prefijo}{n:02d}.jpg", "dureza": dureza, "verdad": verdad})
+        (SALIDA.parent / f"{nombre}.json").write_text(json.dumps(indice))
+        print(len(indice), "páginas", nombre)
+    # Difíciles: de costado y girado; y páginas con 1, 2 o 3 cartas.
+    for nombre, prefijo, base, extra in (("angulo", "a", 11000, lambda n: dict(lado=(0.12, 0.2, 0.3)[n % 3], giro=14)),
+                                         ("pocas", "p", 13000, lambda n: dict(pocas=1 + n % 3, lado=0.08 * (n % 2), giro=5))):
+        indice = []
+        for n in range(30):
+            dureza = (0.5, 1.0)[n % 2]
+            foto, verdad = pagina(cartas, base + n, dureza, **extra(n))
             foto.save(SALIDA / f"{prefijo}{n:02d}.jpg", quality=80)
             indice.append({"archivo": f"paginas/{prefijo}{n:02d}.jpg", "dureza": dureza, "verdad": verdad})
         (SALIDA.parent / f"{nombre}.json").write_text(json.dumps(indice))

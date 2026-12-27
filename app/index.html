@@ -17,16 +17,23 @@
   html, body { margin:0; height:100%; background:#000; color:var(--texto); font:15px/1.4 -apple-system, system-ui, sans-serif; overflow:hidden; }
   body { padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
   #video, #capa { position:fixed; inset:0; width:100%; height:100%; object-fit:contain; }
-  .totales { position:fixed; top:calc(env(safe-area-inset-top) + 8px); left:8px; right:8px; display:flex; justify-content:space-between; gap:8px; pointer-events:none; }
-  .total { background:rgba(0,0,0,.6); border-radius:14px; padding:6px 14px; text-shadow:0 1px 3px #000; }
-  .total small { display:block; color:#cfd3dc; font-size:11px; }
-  .total b { font-size:25px; font-variant-numeric:tabular-nums; }
-  .total:last-child { text-align:right; }
-  .total:last-child b { color:var(--oro); }
-  #estado { position:fixed; left:50%; transform:translateX(-50%); bottom:calc(env(safe-area-inset-bottom) + 70px); max-width:90%; width:max-content; background:rgba(0,0,0,.65); border-radius:20px; padding:7px 16px; font-weight:600; text-align:center; pointer-events:none; transition:opacity .4s; }
+  .barra { position:fixed; left:8px; right:8px; bottom:calc(env(safe-area-inset-bottom) + 8px); display:flex; align-items:center; gap:10px; background:rgba(0,0,0,.72); border-radius:18px; padding:8px 8px 8px 14px; }
+  .total { min-width:0; white-space:nowrap; font-variant-numeric:tabular-nums; }
+  .total small { display:block; color:#cfd3dc; font-size:11px; overflow:hidden; text-overflow:ellipsis; }
+  .total b { font-size:19px; }
+  .total.gran { flex:1; border-left:1px solid var(--linea); padding-left:10px; }
+  .total.gran b { color:var(--oro); font-size:28px; }
+  #estado { position:fixed; left:50%; transform:translateX(-50%); bottom:calc(env(safe-area-inset-bottom) + 88px); max-width:90%; width:max-content; background:rgba(0,0,0,.65); border-radius:20px; padding:7px 16px; font-weight:600; text-align:center; pointer-events:none; transition:opacity .4s; }
   #estado:empty { opacity:0; }
+  /* Teléfono acostado (binder abierto): la barra va a un lado para no tapar la fila de abajo. */
+  @media (orientation:landscape) and (max-height:560px) {
+    .barra { right:auto; left:calc(env(safe-area-inset-left) + 8px); width:132px; flex-direction:column; align-items:stretch; padding:10px; }
+    .total.gran { border-left:0; padding-left:0; border-top:1px solid var(--linea); padding-top:6px; }
+    .total.gran b { font-size:24px; }
+    #estado { bottom:calc(env(safe-area-inset-bottom) + 10px); }
+  }
   button, select { font:inherit; color:var(--texto); background:var(--panel); border:1px solid var(--linea); border-radius:10px; padding:10px 14px; min-height:44px; }
-  #btnMenu { position:fixed; right:12px; bottom:calc(env(safe-area-inset-bottom) + 12px); background:rgba(0,0,0,.65); border-radius:24px; font-weight:600; }
+  #btnMenu { flex:none; background:#262a35; border-radius:14px; font-weight:600; padding:8px 10px; font-size:13px; }
   #aviso { position:fixed; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:18px; padding:32px; text-align:center; background:#000; }
   #avisoTexto { color:var(--suave); max-width:320px; }
   #btnCamara { background:var(--oro); border-color:var(--oro); color:#1c1500; font-weight:700; font-size:18px; padding:14px 30px; }
@@ -43,6 +50,8 @@
   .cabecera { position:sticky; top:0; z-index:2; display:flex; gap:6px; flex-wrap:wrap; padding:8px 0; background:#0f1116; align-items:center; }
   .titulo { display:flex; align-items:center; gap:10px; margin-top:14px; }
   .titulo h2 { flex:1; margin:0; }
+  .gran-total { text-align:center; margin:6px 0 4px; }
+  .gran-total b { display:block; color:var(--oro); font-size:40px; font-variant-numeric:tabular-nums; }
   .titulo b { color:var(--oro); font-size:18px; font-variant-numeric:tabular-nums; }
   .rejilla { display:grid; gap:5px; margin:8px 0; background:var(--panel); border-radius:12px; padding:6px; }
   .rejilla.faltan { grid-template-columns:repeat(3, 1fr); }
@@ -70,12 +79,12 @@
 <video id="video" playsinline muted></video>
 <canvas id="capa"></canvas>
 
-<div class="totales">
-  <div class="total"><small id="rotPagina">Esta página</small><b id="totPagina">$0.00</b></div>
-  <div class="total"><small id="rotBinder">Binder</small><b id="totBinder">$0.00</b></div>
-</div>
 <div id="estado" role="status"></div>
-<button id="btnMenu">📒 Mi binder</button>
+<div class="barra">
+  <div class="total"><small id="rotPagina">Esta página</small><b id="totPagina">$0.00</b></div>
+  <div class="total gran"><small id="rotBinder">Total del binder</small><b id="totBinder">$0.00</b></div>
+  <button id="btnMenu">📒 Mi<br>binder</button>
+</div>
 
 <div id="aviso">
   <div id="avisoTexto">Cargando las cartas…</div>
@@ -90,21 +99,26 @@
     <button id="btn-ajustes" class="chico">Ajustes</button>
   </div>
   <div id="tab-paginas">
+    <div class="gran-total"><span class="suave">Total del binder</span><b id="granTotal">$0.00</b><span class="suave" id="granDetalle"></span></div>
     <div class="fila">
-      <button class="chico" id="btnImagen">Exportar imagen</button>
-      <button class="chico" id="btnLista">Exportar lista (Excel)</button>
+      <button class="chico" id="btnPdfPaginas">PDF por páginas</button>
+      <button class="chico" id="btnPdfGrupos">PDF por grupos</button>
+      <button class="chico" id="btnLista">Lista (Excel)</button>
     </div>
     <div id="paginas"></div>
   </div>
   <div id="tab-faltantes" hidden>
-    <div class="fila"><button class="chico" id="btnFaltan">Exportar faltantes (Excel)</button></div>
+    <div class="fila">
+      <button class="chico" id="btnPdfFaltan">PDF de faltantes</button>
+      <button class="chico" id="btnFaltan">Faltantes (Excel)</button>
+    </div>
     <div id="faltantes"></div>
   </div>
   <div id="tab-ajustes" hidden>
     <label class="ajuste">Bolsillos por página
       <select id="selDisposicion"><option value="3x3">9 (3×3)</option><option value="4x3">12 (4×3)</option><option value="2x2">4 (2×2)</option><option value="1x1">1 carta</option></select>
     </label>
-    <label class="ajuste">Precio desde (USD)<input type="number" id="cfgMin" min="0" step="0.5" inputmode="decimal"></label>
+    <label class="ajuste">Mostrar precios desde (USD)<input type="number" id="cfgMin" min="0" step="0.5" inputmode="decimal"></label>
     <label class="ajuste">Precio en español (% del inglés)<input type="number" id="cfgEs" min="10" max="200" step="1" inputmode="numeric"></label>
     <label class="ajuste">Idioma de las cartas
       <select id="cfgIdioma"><option value="auto">Detectar solo</option><option value="en">Todo inglés</option><option value="es">Todo español</option></select>
@@ -122,8 +136,10 @@
 
 <div class="hoja" id="hoja" hidden><div id="hojaDentro"></div></div>
 
-<script src="comun.js"></script>
-<script src="app.js"></script>
-<script src="binder.js"></script>
+<script src="comun.js?v=2"></script>
+<script src="vivo.js?v=2"></script>
+<script src="app.js?v=2"></script>
+<script src="pdf.js?v=2"></script>
+<script src="binder.js?v=2"></script>
 </body>
 </html>

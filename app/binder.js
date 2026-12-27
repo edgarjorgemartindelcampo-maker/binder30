@@ -27,6 +27,10 @@ const crear = (etiqueta, clase, texto) => {
 function pintarPaginas() {
   if (!meta || !hojasUrl) return;
   totales();
+  const n = cartasBinder();
+  $('granTotal').textContent = dinero(totalBinder());
+  $('granDetalle').textContent = `${guardado.paginas.length} página${guardado.paginas.length === 1 ? '' : 's'} · ${n} carta${n === 1 ? '' : 's'}`;
+  if ($('menu').hidden) return;                 // las miniaturas solo hacen falta con el binder abierto
   const caja = $('paginas');
   caja.innerHTML = '';
   if (!guardado.paginas.length) caja.appendChild(crear('p', 'suave', 'Todavía no hay páginas. Abre la cámara y apunta a tu binder.'));
@@ -38,8 +42,8 @@ function pintarPaginas() {
     quitar.onclick = () => {
       if (quitar.textContent === 'Quitar') { quitar.textContent = '¿Seguro?'; return; }
       guardado.paginas = guardado.paginas.filter(x => x !== p);
-      if (viva.pagina === p.id) viva = nuevaViva();
-      guardar(); pintarPaginas(); dibujar();
+      olvidar();
+      guardar(); pintarPaginas();
     };
     titulo.appendChild(quitar);
     caja.appendChild(titulo);
@@ -128,7 +132,7 @@ function csvBinder() {
     else if (s.c) filas.push([n + 1, k + 1, cartaDe(s).num, nombre(s), idiomaDe(s).toUpperCase(), precioDe(s).toFixed(2)]);
     else filas.push([n + 1, k + 1, '', s.hay ? 'sin reconocer' : 'vacío', '', '']);
   }));
-  filas.push(['', '', '', `Total (cartas de ${dinero(guardado.cfg.min)} o más)`, '', guardado.paginas.reduce((t, p) => t + suma(p.slots), 0).toFixed(2)]);
+  filas.push(['', '', '', guardado.cfg.min ? `Total (cartas de ${dinero(guardado.cfg.min)} o más)` : 'Total del binder', '', totalBinder().toFixed(2)]);
   filas.push(['', '', '', `Precios del ${precios.fecha}`, '', '']);
   return csv(filas);
 }
@@ -137,56 +141,6 @@ function csvFaltantes() {
   const mias = tengo();
   return csv([['Grupo', 'Número', 'Carta', 'Nombre en inglés', 'Precio USD'],
     ...meta.cartas.filter(c => !mias.has(c.id)).sort(orden).map(c => [c.g, c.num, c.es, c.en, precioBase(c).toFixed(2)])]);
-}
-
-/* Una imagen con todas las páginas, como se ven en el binder. */
-async function imagenBinder() {
-  const imgs = {};
-  for (const l of ['en', 'es']) imgs[l] = await Promise.all(hojasUrl[l].map(async u => { const i = new Image(); i.src = u; await i.decode(); return i; }));
-  const W = meta.ancho, H = meta.alto, S = 10, CAB = 44;
-  const medidas = guardado.paginas.map(p => { const [c, f] = DISPOSICIONES[p.disposicion]; return { c, f, w: c * (W + S) + S, h: f * (H + S) + S + CAB }; });
-  const porFila = Math.min(3, guardado.paginas.length), anchoCol = Math.max(...medidas.map(m => m.w));
-  const altos = [];
-  medidas.forEach((m, n) => { const r = Math.floor(n / porFila); altos[r] = Math.max(altos[r] || 0, m.h); });
-  const totalW = porFila * anchoCol, totalH = altos.reduce((a, b) => a + b, 0) + 60;
-  const e = Math.min(1, Math.sqrt(14e6 / (totalW * totalH))); // iPhone no admite lienzos más grandes
-  const lienzo = document.createElement('canvas');
-  lienzo.width = Math.floor(totalW * e); lienzo.height = Math.floor(totalH * e);
-  const g = lienzo.getContext('2d');
-  g.scale(e, e);
-  g.fillStyle = '#14161c'; g.fillRect(0, 0, totalW, totalH);
-  g.fillStyle = '#ffcb3d'; g.font = '800 30px system-ui';
-  g.fillText(`Binder 30 Aniversario: ${$('totBinder').textContent} · precios del ${precios.fecha}`, S, 40, totalW - 2 * S);
-  let y = 60;
-  guardado.paginas.forEach((p, n) => {
-    const m = medidas[n], x = (n % porFila) * anchoCol;
-    g.textAlign = 'left'; g.fillStyle = '#fff'; g.font = '700 26px system-ui';
-    g.fillText(`Página ${n + 1}: ${dinero(suma(p.slots))}`, x + S, y + 32);
-    p.slots.forEach((s, k) => {
-      const cx = x + S + (k % m.c) * (W + S), cy = y + CAB + Math.floor(k / m.c) * (H + S);
-      g.fillStyle = '#000'; g.fillRect(cx, cy, W, H);
-      g.textAlign = 'center';
-      if (!s.c) {
-        g.fillStyle = '#6b7280'; g.font = '600 22px system-ui';
-        g.fillText(s.hay ? '? sin reconocer' : 'vacío', cx + W / 2, cy + H / 2);
-        return;
-      }
-      const i = indice.get(s.c), j = i % meta.porHoja;
-      g.drawImage(imgs[idiomaDe(s)][Math.floor(i / meta.porHoja)], (j % meta.cols) * W, Math.floor(j / meta.cols) * H, W, H, cx, cy, W, H);
-      if (s.otra) {
-        g.fillStyle = 'rgba(0,0,0,.8)'; g.fillRect(cx, cy + H - 40, W, 40);
-        g.fillStyle = '#c3c8d3'; g.font = '700 22px system-ui';
-        g.fillText('sin logo 30', cx + W / 2, cy + H - 12);
-      }
-      if (cuenta(s)) {
-        g.fillStyle = 'rgba(0,0,0,.85)'; g.fillRect(cx, cy + H - 40, W, 40);
-        g.fillStyle = '#ffcb3d'; g.font = '800 28px system-ui';
-        g.fillText(dinero(precioDe(s)), cx + W / 2, cy + H - 10);
-      }
-    });
-    if (n % porFila === porFila - 1) y += altos[Math.floor(n / porFila)];
-  });
-  return new Promise(ok => lienzo.toBlob(ok, 'image/jpeg', 0.9));
 }
 
 /* ---------- pantalla ---------- */
@@ -203,23 +157,36 @@ function verPestana(p) {
 function abrirMenu(abierto) {
   $('menu').hidden = !abierto;
   congelada = abierto;
-  if (abierto) verPestana(pestana); else dibujar();
+  if (abierto) verPestana(pestana);
 }
 
 $('btnMenu').onclick = () => abrirMenu(true);
 $('btnCerrar').onclick = () => abrirMenu(false);
 for (const q of ['paginas', 'faltantes', 'ajustes']) $('btn-' + q).onclick = () => verPestana(q);
 
-/* La imagen se prepara antes de compartir: iPhone exige que "compartir" salga de un toque directo. */
-let imagenLista = null;
-$('btnImagen').onclick = async e => {
-  if (!meta || !guardado.paginas.length) return;
-  const b = e.currentTarget;
-  if (imagenLista) { const blob = imagenLista; imagenLista = null; b.textContent = 'Exportar imagen'; entregar('mi-binder.jpg', blob); return; }
-  b.textContent = 'Preparando…';
-  imagenLista = await imagenBinder();
-  b.textContent = 'Guardar imagen ⬇';
-};
+/* El PDF se prepara antes de compartir: iPhone exige que "compartir" salga de un toque directo. */
+function botonPdf(id, archivo, generar, hayQue) {
+  const b = $(id), rotulo = b.textContent;
+  let listo = null, reloj = 0;
+  const volver = () => { listo = null; b.textContent = rotulo; };
+  b.onclick = async () => {
+    clearTimeout(reloj);
+    if (listo) { const blob = listo; volver(); entregar(archivo, blob); return; }
+    if (!meta || b.disabled || !hayQue()) return;
+    b.disabled = true; b.textContent = 'Preparando…';
+    try {
+      listo = await generar();
+      b.textContent = 'Guardar PDF ⬇';
+      reloj = setTimeout(volver, 30000);       // si el binder cambia, no se entrega uno viejo
+    } catch (e) { volver(); estado('No se pudo crear el PDF.'); }
+    b.disabled = false;
+  };
+}
+const hayPaginas = () => guardado.paginas.length > 0;
+botonPdf('btnPdfPaginas', 'binder-por-paginas.pdf', pdfPaginas, hayPaginas);
+botonPdf('btnPdfGrupos', 'binder-por-grupos.pdf', pdfGrupos, hayPaginas);
+botonPdf('btnPdfFaltan', 'faltantes-30-aniversario.pdf', pdfFaltantes, () => true);
+
 $('btnLista').onclick = () => { if (meta) entregar('mi-binder.csv', csvBinder()); };
 $('btnFaltan').onclick = () => { if (meta) entregar('faltantes-30-aniversario.csv', csvFaltantes()); };
 $('btnMuestras').onclick = () => { if (muestras.length) entregar('muestras-binder.json', new Blob([JSON.stringify(muestras)], { type: 'application/json' })); };

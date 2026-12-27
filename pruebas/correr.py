@@ -37,11 +37,11 @@ def main():
             ["google-chrome-stable", "--headless=new", f"--user-data-dir={perfil}", "--no-first-run",
              "--remote-debugging-port=0", *sys.argv[2:], f"http://127.0.0.1:{srv.server_port}/{pagina}"],
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        ok = listo.wait(600)
+        ok = listo.wait(1500)
         chrome.terminate()
         chrome.wait(20)
     srv.shutdown()
-    print(json.dumps(resultado, indent=1, ensure_ascii=False) if ok else "sin respuesta en 10 min")
+    print(json.dumps(resultado, indent=1, ensure_ascii=False) if ok else "sin respuesta en 25 min")
 
 
 if __name__ == "__main__":

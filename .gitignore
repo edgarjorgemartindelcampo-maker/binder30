@@ -6,3 +6,5 @@ __pycache__/
 pruebas/libre.json
 pruebas/carta_*.json
 pruebas/originales.json
+pruebas/angulo.json
+pruebas/pocas.json

@@ -1,13 +1,17 @@
-/* Motor de reconocimiento (Web Worker). Compara cada bolsillo del binder contra la imagen de
- * referencia de cada carta, en inglés y español. No usa red ni servicios externos.
+/* Motor de reconocimiento (Web Worker). Compara un recorte contra la imagen de referencia de cada
+ * carta, en inglés y español. No usa red ni servicios externos.
  *
- * 1. Búsqueda gruesa: prueba posiciones y tamaños alrededor de la guía con miniaturas 10x14.
+ * 0. Geometría: busca las 4 esquinas de la carta y la endereza (se puede ver de lado o girada).
+ * 1. Búsqueda gruesa: prueba posiciones y tamaños alrededor de lo detectado con miniaturas 10x14.
  * 2. Ajuste fino: las 12 mejores candidatas, a 32x44 en color.
  * 3. Idioma: bloques de texto donde la versión EN y la ES difieren. */
 'use strict';
 
-const MARGEN = 0.14;              // cuánto recorte extra trae cada bolsillo (igual que en app.js)
+const MARGEN = 0.17;              // cuánto recorte extra trae cada carta (igual que en comun.js)
 const GRUESO = [10, 14], FINO = [32, 44], ORILLA = 0.05;
+// Dónde buscar alrededor de lo detectado: el detector puede errar un 10% en tamaño y posición.
+const LOGO_DUDOSO = 0.62, DIF_CLARA = 0.07; // por debajo se comprueba también de la otra forma
+const ESCALAS = [0.89, 0.95, 1.0, 1.06], PASOS = 2, PASO = 0.045;
 const HORIZONTALES = ['30C-CC16', '30C-CC17', '30C-CC22']; // pueden ir de cabeza en el bolsillo
 
 let refs = [];                    // {i, g, f:[en, es]}
@@ -129,14 +133,17 @@ function normalizado(v, n) {
   return v;
 }
 
-/* Mejor parecido del logo en la foto (null si esta carta no tiene logo que comprobar). */
+/* Mejor parecido en la foto con el logo del 30 y, si la hay, con el de otro aniversario.
+ * null si esta carta no tiene logo que comprobar. */
 function notaLogo(data, w, h, ventana, carta) {
   const L = logos[carta];
   if (!L) return null;
-  const nota = parecidoLogo(data, w, h, ventana, L);
-  // Si se parece más al logo de otro aniversario, no es la del 30.
-  return L.contra && parecidoLogo(data, w, h, ventana, L.contra) > nota ? 0 : nota;
+  return [parecidoLogo(data, w, h, ventana, L), L.contra ? parecidoLogo(data, w, h, ventana, L.contra) : -1];
 }
+// Si se parece claramente más al logo de otro aniversario, no es la del 30. Los dos logos se parecen:
+// medido, la del 30 da a lo más 0.04 a favor del otro, y la del 25 da 0.06 o más.
+const VENTAJA_OTRO = 0.048;
+const juicio = n => n === null || n === undefined ? null : n[1] > n[0] + VENTAJA_OTRO ? 0 : n[0];
 
 function parecidoLogo(data, w, h, ventana, L) {
   const n = L.puntos.length, foto = new Float32Array(n * 3);
@@ -251,52 +258,194 @@ function detalle(data, w, h) {
   return mayor;
 }
 
-/* ---------- reconocimiento de un bolsillo ---------- */
-function reconocer({ data, w, h }, pista, preciso) {
+/* ---------- esquinas y perspectiva ----------
+ * El recorte trae la carta más o menos al centro. Cada lado es una recta que puede estar inclinada:
+ * se vota por la posición y la inclinación que juntan más borde, y los cruces dan las esquinas. */
+const INCLINACIONES = [];
+for (let b = -0.24; b <= 0.2401; b += 0.016) INCLINACIONES.push(b);
+
+/* `vertical`: lado izquierdo/derecho. `centro`: dónde se espera. `fuera`: -1 o 1, hacia dónde es afuera. */
+function lado(data, w, h, vertical, centro, desde, hasta, radio, fuera) {
+  const N = 28, a0 = Math.round(centro - radio), na = 2 * radio + 1, max = vertical ? w : h;
+  const paso = vertical ? 4 : w * 4, medio = (desde + hasta) / 2;
+  const g = new Float32Array(na * N), t = new Float32Array(N);
+  // Borde perpendicular al lado, en una banda alrededor de donde se espera (con margen para inclinarse).
+  const largo = hasta - desde, extra = Math.ceil(0.24 * largo / 2), m = na + 2 * extra;
+  const banda = new Float32Array(m * N);
+  for (let i = 0; i < N; i++) {
+    const s = Math.round(desde + largo * (i + 0.5) / N);
+    t[i] = s - medio;
+    for (let j = 0; j < m; j++) {
+      const p = a0 - extra + j;
+      if (p < 2 || p >= max - 2) continue;
+      const q = (vertical ? s * w + p : p * w + s) * 4;
+      let v = 0;
+      for (let c = 0; c < 3; c++) v = Math.max(v, Math.abs(data[q + c + paso] - data[q + c - paso]));
+      banda[i * m + j] = Math.min(70, v);
+    }
+  }
+  const nota = new Float32Array(na), incl = new Float32Array(na);
+  for (let k = 0; k < na; k++) {
+    for (const b of INCLINACIONES) {
+      let s = 0;
+      for (let i = 0; i < N; i++) {
+        const j = Math.round(k + extra + b * t[i]);
+        if (j < 1 || j >= m - 1) continue;
+        const base = i * m + j;
+        s += Math.max(banda[base], 0.7 * banda[base - 1], 0.7 * banda[base + 1]);
+      }
+      s /= N;
+      if (s > nota[k]) { nota[k] = s; incl[k] = b; }
+    }
+  }
+  let mejor = 0;
+  for (let k = 1; k < na; k++) if (nota[k] > nota[mejor]) mejor = k;
+  if (nota[mejor] < 9) return { a: centro, b: 0, medio, seguro: false };
+  // De las rectas fuertes gana la de más afuera: el borde de la carta, no su marco interior.
+  let elegida = mejor;
+  for (let k = fuera < 0 ? 0 : na - 1; k !== mejor; k -= fuera) {
+    if (nota[k] >= 0.7 * nota[mejor] && nota[k] >= (nota[k - 1] || 0) && nota[k] >= (nota[k + 1] || 0)) { elegida = k; break; }
+  }
+  return { a: a0 + elegida, b: incl[elegida], medio, seguro: true };
+}
+
+/* Las 4 esquinas en el recorte (arriba-izq, arriba-der, abajo-der, abajo-izq), o null. */
+function esquinas(data, w, h) {
+  const cw = w / (1 + 2 * MARGEN), ch = h / (1 + 2 * MARGEN), x0 = (w - cw) / 2, y0 = (h - ch) / 2;
+  const r = Math.round(cw * 0.15);
+  const izq = lado(data, w, h, true, x0, y0 + ch * 0.08, y0 + ch * 0.92, r, -1);
+  const der = lado(data, w, h, true, x0 + cw, y0 + ch * 0.08, y0 + ch * 0.92, r, 1);
+  const arr = lado(data, w, h, false, y0, x0 + cw * 0.08, x0 + cw * 0.92, r, -1);
+  const aba = lado(data, w, h, false, y0 + ch, x0 + cw * 0.08, x0 + cw * 0.92, r, 1);
+  if ([izq, der, arr, aba].filter(l => l.seguro).length < 3) return null;
+  const cruce = (v, u) => { // x = v.a + v.b (y - v.medio);  y = u.a + u.b (x - u.medio)
+    const x = (v.a + v.b * (u.a - u.b * u.medio - v.medio)) / (1 - v.b * u.b);
+    return [x, u.a + u.b * (x - u.medio)];
+  };
+  const q = [cruce(izq, arr), cruce(der, arr), cruce(der, aba), cruce(izq, aba)];
+  const largo = (i, j) => Math.hypot(q[i][0] - q[j][0], q[i][1] - q[j][1]);
+  const ancho = (largo(0, 1) + largo(3, 2)) / 2, alto = (largo(0, 3) + largo(1, 2)) / 2;
+  if (ancho < cw * 0.72 || ancho > cw * 1.3 || alto < ch * 0.72 || alto > ch * 1.3 || ancho / alto < 0.56 || ancho / alto > 0.9) return null;
+  return q;
+}
+
+/* Transformación de perspectiva que lleva los 4 puntos `de` a los 4 `a`. */
+function homografia(de, a) {
+  const M = [];
+  de.forEach(([x, y], i) => {
+    const [u, v] = a[i];
+    M.push([x, y, 1, 0, 0, 0, -u * x, -u * y, u], [0, 0, 0, x, y, 1, -v * x, -v * y, v]);
+  });
+  for (let c = 0; c < 8; c++) {
+    let p = c;
+    for (let f = c + 1; f < 8; f++) if (Math.abs(M[f][c]) > Math.abs(M[p][c])) p = f;
+    [M[c], M[p]] = [M[p], M[c]];
+    for (let f = 0; f < 8; f++) {
+      if (f === c) continue;
+      const k = M[f][c] / M[c][c];
+      for (let j = c; j < 9; j++) M[f][j] -= k * M[c][j];
+    }
+  }
+  const H = M.map((f, i) => f[8] / f[i]);
+  return (x, y) => { const z = H[6] * x + H[7] * y + 1; return [(H[0] * x + H[1] * y + H[2]) / z, (H[3] * x + H[4] * y + H[5]) / z]; };
+}
+
+/* Recorte nuevo con la carta de frente y en su sitio. */
+function rectificar(data, w, h, quad) {
+  const cw = w / (1 + 2 * MARGEN), ch = h / (1 + 2 * MARGEN), x0 = (w - cw) / 2, y0 = (h - ch) / 2;
+  const mapa = homografia([[x0, y0], [x0 + cw, y0], [x0 + cw, y0 + ch], [x0, y0 + ch]], quad);
+  const out = new Uint8ClampedArray(data.length);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      let [sx, sy] = mapa(x + 0.5, y + 0.5);
+      sx = Math.min(w - 1.001, Math.max(0, sx - 0.5)); sy = Math.min(h - 1.001, Math.max(0, sy - 0.5));
+      const ix = sx | 0, iy = sy | 0, tx = sx - ix, ty = sy - iy, p = (iy * w + ix) * 4, q = (y * w + x) * 4;
+      for (let c = 0; c < 3; c++) {
+        const a = data[p + c] * (1 - tx) + data[p + 4 + c] * tx;
+        const b = data[p + w * 4 + c] * (1 - tx) + data[p + w * 4 + 4 + c] * tx;
+        out[q + c] = a * (1 - ty) + b * ty;
+      }
+      out[q + 3] = 255;
+    }
+  }
+  return { data: out, mapa };
+}
+
+/* ---------- reconocimiento de un recorte ----------
+ * Se intenta primero enderezado; si no se reconoce, tal cual. `forma` son las esquinas de la carta
+ * respecto al centro del recorte, en anchos y altos de carta. */
+function reconocer({ data, w, h }, pista) {
+  const cw = w / (1 + 2 * MARGEN), ch = h / (1 + 2 * MARGEN);
+  const conForma = (r, mapa) => {
+    if (r.carta === null) return r;
+    r.logo = juicio(r.sellos);
+    const { s, dx, dy } = r.pista, x = w / 2 - cw * s / 2 + dx * cw, y = h / 2 - ch * s / 2 + dy * ch;
+    r.forma = [[x, y], [x + cw * s, y], [x + cw * s, y + ch * s], [x, y + ch * s]]
+      .map(p => mapa ? mapa(...p) : p).map(([px, py]) => [(px - w / 2) / cw, (py - h / 2) / ch]);
+    return r;
+  };
+  const quad = esquinas(data, w, h);
+  let recta = null;
+  if (quad) {
+    const e = rectificar(data, w, h, quad);
+    recta = conForma(leerCarta(e.data, w, h, pista && pista.recta ? pista : null), e.mapa);
+    if (recta.carta !== null) {
+      recta.pista.recta = true;
+      // Si el logo o el idioma no quedan claros, se miran también sin enderezar.
+      if (recta.ver >= 0.6 && recta.dif >= DIF_CLARA && !(recta.logo !== null && recta.logo < LOGO_DUDOSO)) return recta;
+    }
+  }
+  const previa = pista && !pista.recta ? pista : recta && recta.carta !== null ? { r: recta.pista.r, s: 1, dx: 0, dy: 0, top: recta.top } : null;
+  const plana = conForma(leerCarta(data, w, h, previa), null);
+  if (!recta || recta.carta === null) return plana;
+  if (plana.carta === null) return recta;
+  const gana = recta.ver >= plana.ver ? recta : plana;
+  // Si las dos formas ven la misma carta, el logo se juzga donde quedó mejor alineado.
+  if (plana.carta === recta.carta && gana.sellos) {
+    gana.sellos = Math.max(...recta.sellos) >= Math.max(...plana.sellos) ? recta.sellos : plana.sellos;
+    gana.logo = juicio(gana.sellos);
+  }
+  const clara = recta.dif >= plana.dif ? recta : plana;       // el idioma, donde se distinguió mejor
+  if (plana.carta === recta.carta) { gana.lang = clara.lang; gana.dif = clara.dif; }
+  return gana;
+}
+
+function leerCarta(data, w, h, pista) {
   const it = integral(data, w, h);
   const cw = w / (1 + 2 * MARGEN), ch = h / (1 + 2 * MARGEN), cx = w / 2, cy = h / 2;
   const ventana = (s, dx, dy) => ({ x: cx - cw * s / 2 + dx * cw, y: cy - ch * s / 2 + dy * ch, w: cw * s, h: ch * s });
 
-  // ¿Hay algo en el bolsillo? Una carta tiene muchos bordes; una sombra o un reflejo, no.
+  // ¿Hay algo? Una carta tiene muchos bordes; una sombra o un bolsillo vacío, no.
   const det = detalle(data, w, h), hay = det > 3;
-  const firmaDe = v => Array.from(descriptor(it, v.x, v.y, v.w, v.h, GRUESO), x => Math.round(x * 500));
-  const vacio = (top, score, ver) => {
-    const firma = firmaDe(ventana(1, 0, 0));
-    return { carta: null, score, ver, hay, det, lang: null, dif: 0, top, firma, pista: { nada: firma, top } };
-  };
+  const vacio = (top, score, ver) => ({ carta: null, score, ver, hay, det, lang: null, dif: 0, logo: null, top, pista: null });
   if (!hay) return vacio([], 0, 0);
 
-  // Tiempo real: lo que ya se reconoció en el cuadro anterior solo se confirma (mucho más rápido).
-  if (pista && pista.nada) {
-    const firma = firmaDe(ventana(1, 0, 0));
-    if (punto(firma, pista.nada) / 250000 >= 0.97) return vacio(pista.top, 0, 0);
-  } else if (pista) {
+  const lista = (elegida, top) => {
+    const q = elegida.q;
+    return {
+      carta: elegida.i, score: elegida.s, ver: elegida.ver, hay, det, ...idioma(elegida.foto, elegida.i),
+      sellos: notaLogo(elegida.px, w, h, elegida.caja, elegida.i),
+      top, pista: { r: elegida.r, s: q[0], dx: q[1], dy: q[2], top },
+    };
+  };
+
+  // Tiempo real: lo que ya se reconoció solo se confirma (mucho más rápido).
+  if (pista) {
     const seguida = ajustar(it, ventana, [pista.r], () => [pista.s, pista.dx, pista.dy]).get(refs[pista.r].i);
     const hallada = seguida.s >= 0.45 && confirmar(data, w, h, seguida);
     if (hallada && hallada.ver >= 0.6) return lista(hallada, pista.top);
   }
 
-  function lista(elegida, top) {
-    const q = elegida.q;
-    return {
-      carta: elegida.i, score: elegida.s, ver: elegida.ver, hay, det, ...idioma(elegida.foto, elegida.i),
-      logo: notaLogo(elegida.px, w, h, elegida.caja, elegida.i),
-      top, firma: firmaDe(elegida.v), pista: { r: elegida.r, s: q[0], dx: q[1], dy: q[2], top },
-    };
-  }
-
   const nRefs = refs.length;
   const mejorS = new Float32Array(nRefs).fill(-2), mejorV = new Array(nRefs);
   const d = new Float32Array(GRUESO[0] * GRUESO[1] * 3);
-  // Si la página ya se localizó, la carta está casi en su sitio: basta buscar mucho menos.
-  const escalas = preciso ? [0.93, 0.99, 1.05] : [0.82, 0.88, 0.94, 1.0, 1.06], pasos = preciso ? 2 : 3, paso = preciso ? 0.036 : 0.042;
-  for (const s of escalas) {
-    for (let a = -pasos; a <= pasos; a++) for (let b = -pasos; b <= pasos; b++) {
-      const v = ventana(s, a * paso, b * paso);
+  for (const s of ESCALAS) {
+    for (let a = -PASOS; a <= PASOS; a++) for (let b = -PASOS; b <= PASOS; b++) {
+      const v = ventana(s, a * PASO, b * PASO);
       descriptor(it, v.x, v.y, v.w, v.h, GRUESO, d);
       for (let r = 0; r < nRefs; r++) {
         const c = punto(d, refs[r].g);
-        if (c > mejorS[r]) { mejorS[r] = c; mejorV[r] = [s, a * paso, b * paso]; }
+        if (c > mejorS[r]) { mejorS[r] = c; mejorV[r] = [s, a * PASO, b * PASO]; }
       }
     }
   }
@@ -404,9 +553,7 @@ onmessage = (e) => {
   if (m.tipo === 'preparar') {
     preparar(m);
     postMessage({ tipo: 'listo' });
-  } else if (m.tipo === 'pagina') {
-    const t0 = performance.now();
-    const res = m.recortes.map((r, k) => reconocer(r, m.pistas && m.pistas[k], m.preciso));
-    postMessage({ tipo: 'pagina', id: m.id, res, ms: performance.now() - t0 });
+  } else if (m.tipo === 'carta') {
+    postMessage({ tipo: 'carta', id: m.id, res: reconocer(m.recorte, m.pista) });
   }
 };
