@@ -146,7 +146,7 @@ def main():
             c = Chrome(next(x for x in paginas if x["type"] == "page")["webSocketDebuggerUrl"])
             c.cmd("Runtime.enable")
             c.cmd("Emulation.setDeviceMetricsOverride", width=390, height=844, deviceScaleFactor=2, mobile=True)
-            c.cmd("Page.navigate", url=f"http://127.0.0.1:{srv.server_port}/index.html")
+            c.cmd("Page.navigate", url=os.environ.get("URL_APP") or f"http://127.0.0.1:{srv.server_port}/index.html")
             for _ in range(200):
                 if c.js("document.getElementById('btnCamara') && !document.getElementById('btnCamara').disabled"):
                     break
