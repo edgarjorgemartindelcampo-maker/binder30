@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>banco</title></head><body>
+<script src="../app/comun.js"></script>
+<script>
+(async () => {
+  const informe = { errores: [] };
+  try {
+    const indice = await (await fetch('indice.json')).json();
+    const { meta, hojas } = await cargarReferencias('../app/');
+    const leer = await crearLector('../app/', meta, hojas);
+    const preparar = bmp => { const m = localizar(bmp, '3x3', bmp.width, bmp.height); return [recortar(bmp, m, bmp.width, bmp.height), m.fuerza > 1.6]; };
+    let total = 0, bien = 0, idiomaBien = 0, idiomaMal = 0, idiomaDuda = 0, falsas = 0, vacias = 0, ms = 0;
+    for (const p of indice) {
+      const bmp = await createImageBitmap(await (await fetch(p.archivo)).blob());
+      const t0 = performance.now(), [rec, preciso] = preparar(bmp), r = await leer(rec, null, preciso);
+      r.ms = performance.now() - t0;
+      ms += r.ms;
+      r.res.forEach((s, k) => {
+        if (s.carta !== null) { const ok = p.verdad[k] && meta.cartas[s.carta].id === p.verdad[k].id; (informe[ok ? 'buenas' : 'malas'] ||= []).push([+s.ver.toFixed(3), +s.score.toFixed(3)]); }
+        const v = p.verdad[k], id = s.carta === null ? null : meta.cartas[s.carta].id;
+        (v ? (informe.detCartas ||= []) : (informe.detVacios ||= [])).push(+s.det.toFixed(1));
+        if (!v) { vacias++; if (id) { falsas++; informe.errores.push(`VACIO ${p.archivo} #${k} salio ${id} s=${s.score.toFixed(2)} ver=${s.ver.toFixed(2)}`); } return; }
+        total++;
+        if (id === v.id) {
+          bien++;
+          if (s.lang === v.lang) idiomaBien++; else if (s.lang === null) idiomaDuda++;
+          else { idiomaMal++; informe.errores.push(`idioma ${p.archivo} #${k} ${id} era ${v.lang} dif=${s.dif.toFixed(3)} dureza=${p.dureza}`); }
+          if (s.lang === null) informe.errores.push(`duda ${id} ${v.lang} dureza=${p.dureza}`);
+        } else {
+          informe.errores.push(`${p.archivo} #${k} era ${v.id} salio ${id} top=${s.top[0] ? meta.cartas[s.top[0].i].id : 'nada'} s=${s.score.toFixed(2)} ver=${s.ver.toFixed(2)} dureza=${p.dureza}`);
+        }
+      });
+    }
+    const res = (l, f) => l && l.length ? f(...l) : null;
+    informe.detCartas = res(informe.detCartas, Math.min); informe.detVacios = res(informe.detVacios, Math.max);
+    for (const [c, f] of [['buenas', Math.min], ['malas', Math.max]]) if (informe[c]) informe[c] = { ver: f(...informe[c].map(x => x[0])), score: f(...informe[c].map(x => x[1])), n: informe[c].length };
+    Object.assign(informe, { total, bien, idiomaBien, idiomaMal, idiomaDuda, vacias, falsas, msPorPagina: ms / indice.length });
+  } catch (e) { informe.fatal = String(e && e.stack || e); }
+  await fetch('/resultado', { method: 'POST', body: JSON.stringify(informe) });
+})();
+</script>
+</body></html>

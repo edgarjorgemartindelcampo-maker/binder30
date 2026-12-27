@@ -1,0 +1,8 @@
+cache/
+pruebas/paginas/
+pruebas/indice.json
+pruebas/ajenas.json
+__pycache__/
+pruebas/libre.json
+pruebas/carta_*.json
+pruebas/originales.json

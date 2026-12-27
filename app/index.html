@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Binder 30 Aniversario</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Mi binder">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#000000">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icono.png">
+<style>
+  :root { --panel:#1b1e26; --linea:#343a48; --texto:#f2f3f5; --suave:#9aa2b1; --oro:#ffcb3d; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html, body { margin:0; height:100%; background:#000; color:var(--texto); font:15px/1.4 -apple-system, system-ui, sans-serif; overflow:hidden; }
+  body { padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+  #video, #capa { position:fixed; inset:0; width:100%; height:100%; object-fit:contain; }
+  .totales { position:fixed; top:calc(env(safe-area-inset-top) + 8px); left:8px; right:8px; display:flex; justify-content:space-between; gap:8px; pointer-events:none; }
+  .total { background:rgba(0,0,0,.6); border-radius:14px; padding:6px 14px; text-shadow:0 1px 3px #000; }
+  .total small { display:block; color:#cfd3dc; font-size:11px; }
+  .total b { font-size:25px; font-variant-numeric:tabular-nums; }
+  .total:last-child { text-align:right; }
+  .total:last-child b { color:var(--oro); }
+  #estado { position:fixed; left:50%; transform:translateX(-50%); bottom:calc(env(safe-area-inset-bottom) + 70px); max-width:90%; width:max-content; background:rgba(0,0,0,.65); border-radius:20px; padding:7px 16px; font-weight:600; text-align:center; pointer-events:none; transition:opacity .4s; }
+  #estado:empty { opacity:0; }
+  button, select { font:inherit; color:var(--texto); background:var(--panel); border:1px solid var(--linea); border-radius:10px; padding:10px 14px; min-height:44px; }
+  #btnMenu { position:fixed; right:12px; bottom:calc(env(safe-area-inset-bottom) + 12px); background:rgba(0,0,0,.65); border-radius:24px; font-weight:600; }
+  #aviso { position:fixed; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:18px; padding:32px; text-align:center; background:#000; }
+  #avisoTexto { color:var(--suave); max-width:320px; }
+  #btnCamara { background:var(--oro); border-color:var(--oro); color:#1c1500; font-weight:700; font-size:18px; padding:14px 30px; }
+  .hoja { position:fixed; inset:0; z-index:20; background:rgba(0,0,0,.45); display:flex; align-items:flex-end; justify-content:center; }
+  .hoja[hidden] { display:none; }
+  .hoja > div { width:100%; max-width:560px; max-height:82vh; overflow:auto; background:var(--panel); border-radius:18px 18px 0 0; padding:14px 14px calc(env(safe-area-inset-bottom) + 14px); }
+  .opciones button { display:flex; width:100%; justify-content:space-between; gap:8px; margin:6px 0; text-align:left; }
+  button.chico { min-height:36px; padding:6px 10px; font-size:13px; }
+  button[aria-pressed="true"] { border-color:var(--oro); color:var(--oro); }
+  .fila { display:flex; flex-wrap:wrap; gap:8px; margin:10px 0; align-items:center; }
+  h2 { font-size:17px; margin:14px 0 8px; }
+  #menu { position:fixed; inset:0; z-index:10; overflow:auto; background:#0f1116; padding:env(safe-area-inset-top) 10px calc(env(safe-area-inset-bottom) + 20px); }
+  #menu[hidden] { display:none; }
+  .cabecera { position:sticky; top:0; z-index:2; display:flex; gap:6px; flex-wrap:wrap; padding:8px 0; background:#0f1116; align-items:center; }
+  .titulo { display:flex; align-items:center; gap:10px; margin-top:14px; }
+  .titulo h2 { flex:1; margin:0; }
+  .titulo b { color:var(--oro); font-size:18px; font-variant-numeric:tabular-nums; }
+  .rejilla { display:grid; gap:5px; margin:8px 0; background:var(--panel); border-radius:12px; padding:6px; }
+  .rejilla.faltan { grid-template-columns:repeat(3, 1fr); }
+  .celda { position:relative; min-width:0; cursor:pointer; }
+  .celda .img { aspect-ratio:180/252; border-radius:5px; background-color:#000; }
+  .faltan .img { filter:grayscale(.85) brightness(.7); }
+  .celda small { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .celda .precio { position:absolute; left:0; right:0; top:62%; margin:0 3px; border-radius:6px; background:rgba(0,0,0,.85); color:var(--oro); font-weight:800; text-align:center; font-size:14px; }
+  .celda.otra .img { filter:grayscale(.7) brightness(.6); }
+  .celda.otra .precio { color:#c3c8d3; font-size:11px; }
+  .celda.vacia, .celda.duda { aspect-ratio:180/252; border-radius:5px; background:#000; display:flex; align-items:center; justify-content:center; text-align:center; color:#5b6270; font-size:12px; }
+  .celda.duda { border:1px dashed #6b7280; color:#9aa2b1; }
+  details { border:1px solid var(--linea); border-radius:12px; margin:8px 0; }
+  summary { display:flex; gap:10px; align-items:center; padding:10px 12px; cursor:pointer; list-style:none; }
+  summary .n { flex:1; }
+  small, .suave { color:var(--suave); font-size:12px; }
+  .idioma { font-size:11px; font-weight:800; border-radius:5px; padding:2px 5px; color:#101217; background:#6bb7ff; }
+  .idioma.es { background:#ff8f6b; }
+  label.ajuste { display:flex; justify-content:space-between; align-items:center; gap:10px; margin:8px 0; }
+  label.ajuste input { width:90px; font:inherit; color:var(--texto); background:#000; border:1px solid var(--linea); border-radius:8px; padding:8px; }
+  input[type=search] { width:100%; font:inherit; padding:10px; border-radius:10px; border:1px solid var(--linea); background:#000; color:var(--texto); }
+</style>
+</head>
+<body>
+<video id="video" playsinline muted></video>
+<canvas id="capa"></canvas>
+
+<div class="totales">
+  <div class="total"><small id="rotPagina">Esta página</small><b id="totPagina">$0.00</b></div>
+  <div class="total"><small id="rotBinder">Binder</small><b id="totBinder">$0.00</b></div>
+</div>
+<div id="estado" role="status"></div>
+<button id="btnMenu">📒 Mi binder</button>
+
+<div id="aviso">
+  <div id="avisoTexto">Cargando las cartas…</div>
+  <button id="btnCamara" disabled>Abrir cámara</button>
+</div>
+
+<div id="menu" hidden>
+  <div class="cabecera">
+    <button id="btnCerrar">✕ Cámara</button>
+    <button id="btn-paginas" class="chico">Páginas</button>
+    <button id="btn-faltantes" class="chico">Faltantes</button>
+    <button id="btn-ajustes" class="chico">Ajustes</button>
+  </div>
+  <div id="tab-paginas">
+    <div class="fila">
+      <button class="chico" id="btnImagen">Exportar imagen</button>
+      <button class="chico" id="btnLista">Exportar lista (Excel)</button>
+    </div>
+    <div id="paginas"></div>
+  </div>
+  <div id="tab-faltantes" hidden>
+    <div class="fila"><button class="chico" id="btnFaltan">Exportar faltantes (Excel)</button></div>
+    <div id="faltantes"></div>
+  </div>
+  <div id="tab-ajustes" hidden>
+    <label class="ajuste">Bolsillos por página
+      <select id="selDisposicion"><option value="3x3">9 (3×3)</option><option value="4x3">12 (4×3)</option><option value="2x2">4 (2×2)</option><option value="1x1">1 carta</option></select>
+    </label>
+    <label class="ajuste">Precio desde (USD)<input type="number" id="cfgMin" min="0" step="0.5" inputmode="decimal"></label>
+    <label class="ajuste">Precio en español (% del inglés)<input type="number" id="cfgEs" min="10" max="200" step="1" inputmode="numeric"></label>
+    <label class="ajuste">Idioma de las cartas
+      <select id="cfgIdioma"><option value="auto">Detectar solo</option><option value="en">Todo inglés</option><option value="es">Todo español</option></select>
+    </label>
+    <div class="fila">
+      <button class="chico" id="btnOtra" hidden>No era repetida: contarla</button>
+      <button class="chico" id="btnBorrar">Empezar otro binder</button>
+    </div>
+    <p class="suave" id="muestras"></p>
+    <button class="chico" id="btnMuestras">Enviar muestras</button>
+    <p class="suave">Los precios son de TCGplayer para la carta en inglés. El de español es una estimación con el porcentaje de arriba.</p>
+    <p class="suave" id="fuente"></p>
+  </div>
+</div>
+
+<div class="hoja" id="hoja" hidden><div id="hojaDentro"></div></div>
+
+<script src="comun.js"></script>
+<script src="app.js"></script>
+<script src="binder.js"></script>
+</body>
+</html>
