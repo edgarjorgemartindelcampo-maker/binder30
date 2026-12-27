@@ -1,7 +1,7 @@
 /* Recortes, lectores en paralelo, detector y carga de referencias. */
 'use strict';
 
-const VERSION = '2';                                   // súbela al cambiar los scripts (evita copias viejas)
+const VERSION = '3';                                   // súbela al cambiar los scripts (evita copias viejas)
 const DISPOSICIONES = { '3x3': [3, 3], '4x3': [4, 3], '2x2': [2, 2], '1x1': [1, 1] };
 const MARGEN = 0.17, RECORTE_W = 248, RECORTE_H = 346;
 

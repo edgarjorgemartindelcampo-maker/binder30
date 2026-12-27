@@ -32,6 +32,8 @@ class Escaner {
   reiniciar() {
     this.pistas = []; this.gris = null; this.turno = this.turno || 0;
     this.ultDeteccion = -1e9; this.ultAdivina = -1e9; this.giro = 0;
+    this.brusco = -1e9;                    // último instante de movimiento brusco (cambio de hoja)
+    this.velocidad = [0, 0];               // movimiento sostenido (el temblor se cancela solo)
     this.epoca = (this.epoca || 0) + 1;    // para ignorar respuestas de antes del reinicio
   }
 
@@ -149,6 +151,13 @@ class Escaner {
     // Las que no se encontraron (reflejo, borrón) se mueven como el resto.
     const dx = mediana(halladas.map(h => h.dx)), dy = mediana(halladas.map(h => h.dy));
     for (const p of perdidas) { p.perdida += dt || 1; p.cx += dx; p.cy += dy; p.vx = p.vy = 0; p.fresca = false; }
+    // Cambio de hoja o barrido: las cartas corren seguido hacia un lado o casi todas se pierden de golpe.
+    const cartas = this.pistas.filter(p => p.estado === 'carta');
+    if (dt) this.velocidad = this.velocidad.map((v, i) => v + ([dx, dy][i] / dt - v) * Math.min(1, dt / 100));
+    if (Math.hypot(...this.velocidad) > 0.32 || cartas.length > 2 && cartas.filter(p => p.perdida).length > cartas.length * 0.75) {
+      this.brusco = this.tiempo;
+      for (const p of cartas) p.reintento = 0;
+    }
   }
 
   nueva(cx, cy, w, h, giro, nota, origen) {
@@ -235,7 +244,7 @@ class Escaner {
       const p = mejor, k = this.k, epoca = this.epoca;
       const caja = { cx: p.cx / k, cy: p.cy / k, w: p.w / k, h: p.h / k, giro: p.giro };
       const recorte = recortarCarta(fuente, caja);
-      p.leyendo = true;
+      p.leyendo = true; p.enviada = ahora;
       this.lector.leer(recorte, p.lectura).then(r => {
         p.leyendo = false;
         if (epoca === this.epoca && this.pistas.includes(p)) this.leido(p, r, recorte);
@@ -274,6 +283,7 @@ class Escaner {
       p.logo[id] = s[1] > s[0] + 0.048 ? 0 : s[0];          // igual que en motor.js
     }
     p.fallos = 0; p.intentos = 0;
+    p.leidaEn = p.enviada;
     const gana = Object.keys(p.votos).sort((a, b) => p.votos[b] - p.votos[a])[0];
     const antes = p.estado;
     if (r.ver >= SEGURA || p.veces[gana] >= 2) { p.estado = 'carta'; p.carta = gana; }

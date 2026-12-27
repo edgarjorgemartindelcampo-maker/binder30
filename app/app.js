@@ -145,8 +145,11 @@ function quitarParte(parte) {
 }
 
 function actualizarSesion(ahora) {
-  // Las que se perdieron un instante se siguen dibujando, pero no sirven para armar la página.
-  const visibles = escaner.visibles().filter(p => !p.perdida);
+  // A media vuelta de hoja no se arma nada; al terminar se empieza de nuevo.
+  if (ahora - escaner.brusco < 250) { sesion = null; return; }
+  // Sirven las que se ven ahora y se confirmaron después del último movimiento brusco (las demás
+  // se siguen dibujando, pero podrían ser restos de la hoja anterior).
+  const visibles = escaner.visibles().filter(p => !p.perdida && (p.manual || p.leidaEn > escaner.brusco));
   if (sesion && !visibles.some(p => sesion.lugares.has(p.id))) {
     // Ya no queda ninguna de las de antes: es otra página.
     if (visibles.length || ahora - sesion.vista > 700) sesion = null;
